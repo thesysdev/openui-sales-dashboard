@@ -29,16 +29,18 @@ const MAX_BODY = 200_000;
 const MAX_QUESTION = 2000;
 const MAX_MESSAGES = 30;
 const ARTIFACT_ID = /^art_[A-Za-z0-9_-]{1,64}$/;
+const SESSION_ID = /^[\x21-\x7e]{1,256}$/;
 
 /** The thread to answer: its latest messages, users' and the assistant's only, ending in a question. */
 function parseThread(
   raw: string,
-): { thread: UIMessage[]; dashboard?: string } | { error: string; shape?: unknown } {
+): { thread: UIMessage[]; dashboard?: string; sessionId?: string } | { error: string; shape?: unknown } {
   if (raw.length > MAX_BODY) return { error: "This chat is too long to send. Start a new dashboard." };
   let messages: unknown;
   let dashboard: unknown;
+  let id: unknown;
   try {
-    ({ messages, dashboard } = JSON.parse(raw) as { messages?: unknown; dashboard?: unknown });
+    ({ messages, dashboard, id } = JSON.parse(raw) as { messages?: unknown; dashboard?: unknown; id?: unknown });
   } catch {
     // Not what this app's page sends; most likely a page open from an older version.
   }
@@ -66,7 +68,10 @@ function parseThread(
   // The dashboard open beside the chat. Only its id reaches the prompt, and OpenUI Cloud lets the
   // visitor edit only their own dashboards.
   const open = typeof dashboard === "string" && ARTIFACT_ID.test(dashboard) ? dashboard : undefined;
-  return { thread, dashboard: open };
+  // The chat's thread ID, which the AI SDK transport sends as `id`. Anything that is not 1 to 256
+  // visible ASCII characters is dropped, because a header can't carry it.
+  const sessionId = typeof id === "string" && SESSION_ID.test(id) ? id : undefined;
+  return { thread, dashboard: open, sessionId };
 }
 
 export async function POST(request: NextRequest) {
@@ -86,7 +91,13 @@ export async function POST(request: NextRequest) {
     : chatPrompt;
 
   // The chat runs on OpenUI Gateway's Chat Completions API, with the same key as the dashboards.
-  const gateway = createOpenAI({ apiKey, baseURL: `${baseUrl}/v1/embed` });
+  // The thread ID goes as the Gateway session ID, so the thread's turns show as one session in
+  // the console.
+  const gateway = createOpenAI({
+    apiKey,
+    baseURL: `${baseUrl}/v1/embed`,
+    ...(parsed.sessionId ? { headers: { "x-thesys-session-id": parsed.sessionId } } : {}),
+  });
   const tools = forVisitor(await dashboardTools.tools(), visitor);
 
   let modelMessages;
