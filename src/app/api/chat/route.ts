@@ -1,5 +1,4 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import { AISDKToolkit } from "@assistant-ui/ai-sdk";
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
@@ -10,18 +9,15 @@ import {
   type UIMessage,
 } from "ai";
 import type { NextRequest } from "next/server";
-import { baseUrl } from "../../../lib/openui";
+import { exploreTools } from "../../../lib/agent-tools";
+import { baseUrl, dashboards } from "../../../lib/openui";
 import { chatPrompt } from "../../../lib/prompt";
-import toolkit from "../../../lib/toolkit";
-import { asVisitor, noVisitor, readVisitorId } from "../../../lib/visitor";
+import { noVisitor, readVisitorId } from "../../../lib/visitor";
 
 export const runtime = "nodejs";
 
 // The dashboard tools run the build inside this request; give it time to finish.
 export const maxDuration = 300;
-
-// The toolkit's server build: create_dashboard and edit_dashboard, with their `execute`.
-const dashboardTools = new AISDKToolkit({ toolkit });
 
 // The browser keeps the thread and sends it whole, so it decides what the model reads. These keep
 // that within what a real chat sends: a long chat with many dashboards is well under the body cap.
@@ -98,7 +94,13 @@ export async function POST(request: NextRequest) {
     baseURL: `${baseUrl}/v1/embed`,
     ...(parsed.sessionId ? { headers: { "x-thesys-session-id": parsed.sessionId } } : {}),
   });
-  const tools = forVisitor(await dashboardTools.tools(), visitor);
+  // create_dashboard, edit_dashboard and get_dashboard, as the visitor. Create and edit stream:
+  // a first result once the dashboard has an id, so the card opens it building, then the last.
+  const dashboardTools = await dashboards.tools(
+    { userId: visitor },
+    { stream: true, signal: request.signal },
+  );
+  const tools = { ...exploreTools(visitor), ...oneBuildPerMessage(dashboardTools as unknown as ToolSet) };
 
   let modelMessages;
   try {
@@ -107,12 +109,12 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "This thread couldn't be read." }, { status: 400 });
   }
   const result = streamText({
-    model: gateway.chat(process.env.OPENUI_MODEL || "google/gemini-3.6-flash-free"),
+    model: gateway.chat(process.env.OPENUI_MODEL || "google/gemini-4-neon"),
     system,
     messages: modelMessages,
     tools,
-    // Calls the dashboard tools the model asks for, then lets it reply.
-    stopWhen: stepCountIs(4),
+    // Room to look at the data, ask for a dashboard, then reply.
+    stopWhen: stepCountIs(6),
     maxOutputTokens: 6000,
     abortSignal: request.signal,
   });
@@ -122,38 +124,22 @@ export async function POST(request: NextRequest) {
 }
 
 /**
- * The tools, each running for `visitor`: the model calls them while the reply streams. Each
- * dashboard is a full generation on the API key and anyone can send messages, so one message
- * makes or changes one dashboard; a further call fails.
+ * Each dashboard is a full generation on the API key and anyone can send messages, so one
+ * message makes or changes one dashboard; a further create or edit call fails.
  */
-function forVisitor(tools: ToolSet, visitor: string): ToolSet {
-  let calls = 0;
-  return Object.fromEntries(
-    Object.entries(tools).map(([name, tool]) => {
-      const execute = tool.execute;
-      if (!execute) return [name, tool];
-      const wrapped: typeof execute = (input, options) => {
-        if (++calls > 1) {
-          throw new Error("One dashboard per message: ask the user to send the next request on its own.");
-        }
-        const result = asVisitor(visitor, () => execute(input, options));
-        // A streaming tool runs as the AI SDK reads it, after this returns: read it for the visitor too.
-        return isAsyncIterable(result) ? forVisitorStream(result, visitor) : result;
-      };
-      return [name, { ...tool, execute: wrapped }];
-    }),
-  );
-}
-
-const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
-  typeof (value as AsyncIterable<unknown> | null)?.[Symbol.asyncIterator] === "function";
-
-/** Reads `stream` one result at a time, each inside asVisitor(). */
-async function* forVisitorStream<T>(stream: AsyncIterable<T>, visitor: string) {
-  const iterator = stream[Symbol.asyncIterator]();
-  while (true) {
-    const step = await asVisitor(visitor, () => iterator.next());
-    if (step.done) return;
-    yield step.value;
-  }
+function oneBuildPerMessage(tools: ToolSet): ToolSet {
+  let builds = 0;
+  const capped = (name: string) => {
+    const tool = tools[name];
+    const execute = tool?.execute;
+    if (!execute) return tool;
+    const wrapped: typeof execute = (input, options) => {
+      if (++builds > 1) {
+        throw new Error("One dashboard per message: ask the user to send the next request on its own.");
+      }
+      return execute(input, options);
+    };
+    return { ...tool, execute: wrapped };
+  };
+  return { ...tools, create_dashboard: capped("create_dashboard"), edit_dashboard: capped("edit_dashboard") };
 }

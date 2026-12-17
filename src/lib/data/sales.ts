@@ -15,22 +15,13 @@ import {
   query,
   round2,
 } from "./db";
-import { record, toolContext } from "./activity";
-import { cacheHas, cached, int, oneOf, text } from "./fetch";
-import { dataTool } from "./tool";
+import { int, oneOf, text } from "./fetch";
+import { cachedRun as run, dataTool } from "./tool";
 
 // Data tools over the Neon sales database (schema `retail`): 100k orders from Nov 2024 to
 // its latest order, in USD. "Net sales" is revenue after discounts (before refunds): completed, captured
 // orders only, with test orders and internal customers excluded. Refunds come from returns,
 // by the date they were processed. Results are cached for 3 minutes.
-
-const TTL = 3 * 60_000;
-const run = <T>(name: string, args: Record<string, unknown>, load: () => Promise<T>) => {
-  const key = `sales:${name}:${JSON.stringify(args)}`;
-  // One activity event per tool call; a cache hit runs no SQL, and the panel says so.
-  record({ kind: "tool", tool: name, args, cache: cacheHas(key) ? "hit" : "miss" });
-  return toolContext.run(name, () => cached(key, TTL, load));
-};
 
 const INTERVALS = ["day", "week", "month"] as const;
 const TREND_DIMS = ["none", "region", "category", "brand", "channel", "device"] as const;

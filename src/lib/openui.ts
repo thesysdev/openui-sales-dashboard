@@ -2,7 +2,7 @@ import { promptOptions } from "@openuidev/dashboard-library";
 import { OpenUIClient } from "@openuidev/server";
 import spec from "../generated/spec.json";
 import { dataTools } from "./data";
-import { currentVisitor } from "./visitor";
+import type { Context } from "./data/tool";
 
 // OpenUI Cloud, or your own deployment of it, such as a local stack at http://localhost:3102.
 export const baseUrl = (process.env.THESYS_BASE_URL || "https://api.thesys.dev").replace(
@@ -13,27 +13,33 @@ export const baseUrl = (process.env.THESYS_BASE_URL || "https://api.thesys.dev")
 // Reads THESYS_API_KEY when it makes a request.
 export const openui = new OpenUIClient({ baseUrl });
 
-// Dashboards belong to the visitor the work runs for (src/lib/visitor.ts), so each visitor
-// lists, opens and edits only their own.
-export function userId(): string {
-  const id = currentVisitor();
-  if (!id) throw new Error("No visitor: run this inside asVisitor()");
-  return id;
-}
-
 // One definition for every dashboard: the components it's built from, the model that builds
-// it, and where its data comes from: our sales data tools over the Neon database. Its
-// interpreter runs those tools for the browser.
-export const dashboards = openui.defineDashboard({
+// it, where its data comes from (our sales data tools over the Neon database), and what that
+// model should know about the business. Its interpreter runs those tools for the browser.
+// Dashboards belong to the visitor in the context (src/lib/visitor.ts), so each visitor lists,
+// opens and edits only their own.
+export const dashboards = openui.defineDashboard<Context>({
   // The specification `npm run generate` writes from src/library.ts, so the server never loads
   // the React components the browser renders with.
   library: spec,
   model: process.env.OPENUI_DASHBOARD_MODEL || "anthropic/claude-sonnet-5.5",
   tools: dataTools,
-  // The kit's examples and rules, with our own preamble.
+  reasoningEffort: "low",
+  // The business: who reads the dashboards, its terms, units and calendar. The dashboard model
+  // sees this with every build and edit, and never sees the chat.
+  instructions: [
+    "Northstar is a US multi-brand retailer of apparel, footwear and accessories. Its merchandising, sales and leadership teams read these dashboards.",
+    "Money is in US dollars, as decimals (not cents).",
+    "Net sales is revenue after discounts and before refunds: order_items.line_booked_amount. An order counts as a sale only when it is completed (order_status 'completed') with payment captured (payment_status 'captured'), is not a test order (excluded_test_flag) and is not from an internal customer (customers.is_internal). The get_* tools already apply this; with run_sql, apply it yourself.",
+    "Refunds count on the day the return was processed (returns.processed_at), not the order date. Return rate is returned units over units sold.",
+    "A new customer is placing their first-ever order (orders.customer_order_number = 1, the same day as customers.first_ever_order_at); every later order is from a returning customer.",
+    "Orders run from 2024-11-01 to the latest order, which can be days or weeks before today. Count relative ranges such as \"last 6 months\" back from the last day with orders, not from today, and end monthly series at the last whole month.",
+    "Brands: Northstar, Northstar Footwear, Northstar Studio, N. Active, North & Co., Weekend Supply. Regions: West, South, Midwest, Northeast. Weeks start on Monday.",
+  ].join("\n"),
+  // How to build: the dashboard library's examples and rules, by name. Its whole `promptOptions`
+  // also carries `bindings`, which OpenUI Cloud refuses.
   promptOptions: {
-    preamble:
-      "You build sales dashboards for Northstar, a multi-brand apparel, footwear and accessories retailer. All data is live from its Postgres sales database, in USD, loaded by Query() each time the dashboard opens. Net sales means revenue after discounts and before refunds; cancelled, test, and internal orders are already excluded.",
+    preamble: promptOptions.preamble,
     examples: promptOptions.examples,
     additionalRules: promptOptions.additionalRules,
   },

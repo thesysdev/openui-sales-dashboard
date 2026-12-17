@@ -146,8 +146,8 @@ export function DashboardSidebar({
   const inFlow = !collapsed;
   const expanded = inFlow || hovered;
 
-  const pinnedList = useArtifactList({ filter: { type: "dashboard", pinned: true } });
-  const recent = useArtifactList({ filter: { type: "dashboard", pinned: false, limit: 20 } });
+  const pinnedList = useArtifactList({ filter: { kind: "dashboard", pinned: true } });
+  const recent = useArtifactList({ filter: { kind: "dashboard", pinned: false, limit: 20 } });
   const { open, setOpen, openId, saved } = useOpenDashboard();
   const openChatOf = useOpenChatOf();
 
@@ -207,8 +207,8 @@ export function DashboardSidebar({
             return (
               <RailItem
                 key={artifact.id}
-                icon={iconFor(artifact.title ?? "")}
-                label={artifact.title || "Untitled dashboard"}
+                icon={iconFor(artifact.name)}
+                label={artifact.name || "Untitled dashboard"}
                 expanded={expanded}
                 active={active}
                 slotStyle={{

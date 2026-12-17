@@ -1,4 +1,3 @@
-import { withAui } from "@assistant-ui/next";
 import type { NextConfig } from "next";
 import { BASE_PATH } from "./src/lib/base-path";
 
@@ -17,6 +16,4 @@ const config: NextConfig = {
   },
 };
 
-// withAui compiles the "use generative" toolkit (src/lib/toolkit.tsx) into a server build with
-// each tool's `execute` and a browser build with its `render`.
-export default withAui(config);
+export default config;

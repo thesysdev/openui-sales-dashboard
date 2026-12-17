@@ -188,7 +188,7 @@ function AgentView({ hidden, onShowData }: { hidden: boolean; onShowData: () => 
   // Once any dashboard exists, the rail stays (collapsed) even on a fresh "new dashboard", so
   // earlier dashboards are one click away. Shares the sidebar's cache.
   const hasDashboards =
-    useArtifactList({ filter: { type: "dashboard", limit: 1 } }).artifacts.length > 0;
+    useArtifactList({ filter: { kind: "dashboard", limit: 1 } }).artifacts.length > 0;
   const hideRail = emptyThread && !open && !hasDashboards;
   return (
     <div

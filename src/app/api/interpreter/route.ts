@@ -1,7 +1,7 @@
 import { OpenUIApiError, ToolExecutionError } from "@openuidev/server";
 import type { NextRequest } from "next/server";
 import { dashboards } from "../../../lib/openui";
-import { asVisitor, noVisitor, readVisitorId } from "../../../lib/visitor";
+import { noVisitor, readVisitorId } from "../../../lib/visitor";
 
 export const runtime = "nodejs";
 
@@ -9,6 +9,10 @@ export const runtime = "nodejs";
 // signing in, so a bigger body is refused before it reaches the tools, their cache, or the
 // activity log.
 const MAX_BODY = 8_000;
+
+// The whole run's budget. The slowest runs measured take about 4 seconds; each database query
+// gives up after 10, so a slow query fails with its own message before this cuts it off.
+const TIMEOUT_MS = 12_000;
 
 // Runs a dashboard's Query() calls for the browser: a data tool by name, or a script the
 // dashboard was generated with, which OpenUI Cloud runs and which calls the same data tools.
@@ -32,8 +36,10 @@ export async function POST(request: NextRequest) {
   }
   try {
     // Your tools get the visitor, and generated scripts run only for the dashboard's owner.
-    const result = await asVisitor(visitor, () =>
-      dashboards.interpreter.execute(body, { userId: visitor }, { signal: request.signal }),
+    const result = await dashboards.interpreter.execute(
+      body,
+      { userId: visitor },
+      { signal: request.signal, timeoutMs: TIMEOUT_MS },
     );
     return Response.json({ result });
   } catch (error) {

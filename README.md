@@ -19,6 +19,7 @@ Built on Next.js, [assistant-ui](https://www.assistant-ui.com) and [OpenUI](http
 ## Requirements
 
 - Node.js 22.13+ and npm.
+- **`@openuidev/server` and `@openuidev/react-ui` newer than 0.9.3 and 0.20.6.** The app uses the dashboard tools' current wording from `dashboards.tools()`, and the `name` and `kind` fields of `useArtifactList`. Until those releases are out, `package.json` pins 0.9.3 and 0.20.6, and the app doesn't typecheck against them.
 - **A Thesys API key** (`THESYS_API_KEY`). It runs the chat model and the dashboard builder through OpenUI Gateway. Create one in the [Thesys Console](https://console.thesys.dev/keys), or run `npm run generate:apiKey`, which writes it to `.env.local`. The default models are paid ([credits](https://www.openui.com/docs/gateway/pricing-credits)). To avoid credits, use [BYOK](https://www.openui.com/docs/gateway/byok) or set the model variables below to a [free model](https://www.openui.com/cloud/gateway/models).
 - **A Postgres database with the `retail` schema** (`DATABASE_URL`). The app reads these tables:
   - `orders`, `order_items` and `customers`
@@ -26,7 +27,7 @@ Built on Next.js, [assistant-ui](https://www.assistant-ui.com) and [OpenUI](http
   - `returns` and `promotions`
   - monthly sales targets
 
-  The original runs on Neon with about 100k orders. Ask the person who shared this repo for a connection string, or point it at your own copy of the schema. Queries are parameterized and read-only, are cached for 3 minutes, and time out after 10 seconds.
+  The original runs on Neon with about 100k orders. Ask the person who shared this repo for a connection string, or point it at your own copy of the schema. Queries are parameterized and read-only, are cached for 3 minutes, and time out after 10 seconds. `run_sql` runs the SELECTs the dashboard model writes in a read-only transaction; still give `DATABASE_URL` a read-only role.
 
 ## Run
 
@@ -42,7 +43,7 @@ Optional settings in `.env.local`:
 
 | Variable | What it does | Default |
 | --- | --- | --- |
-| `OPENUI_MODEL` | Chat model, as a Gateway `provider/model` id | `google/gemini-3.6-flash-free` |
+| `OPENUI_MODEL` | Chat model, as a Gateway `provider/model` id | `google/gemini-4-neon` |
 | `OPENUI_DASHBOARD_MODEL` | Model that builds dashboards | `anthropic/claude-sonnet-5.5` |
 | `OPENUI_FOLLOWUPS_MODEL` | Model that writes follow-up suggestions | `OPENUI_MODEL` |
 | `NEXT_PUBLIC_BASE_PATH` | Path the app is served under, such as `/demo/sales-dashboard`, read at build time | the root |
@@ -59,7 +60,7 @@ Try:
 
 ```
 browser (assistant-ui)               /api/chat (AI SDK)                       OpenUI Cloud
-Thread ──messages──────────────────► streamText, tools from the toolkit
+Thread ──messages──────────────────► streamText, tools from dashboards.tools()
                                      model calls create_dashboard ─execute──► dashboards.create()
                                      ◄─ result: a sentence + the dashboard's reference ─┘
 card (the tool's render) ◄─────────── streamed with the reply
@@ -67,11 +68,12 @@ card (the tool's render) ◄─────────── streamed with the 
                      Query() ─► /api/interpreter ─► SQL sales tools ─► Postgres (retail schema)
 ```
 
-1. The chat sends the thread to `/api/chat`. That route streams a reply from OpenUI Gateway with two tools, `create_dashboard` and `edit_dashboard`.
-2. `create_dashboard` runs on the server and calls `dashboards.create()` with `{ stream: true }`, so the dashboard shows while it's being built. The tool streams two results: "Started…" as soon as the dashboard has an id, and "Created…" or "Couldn't…" once it's saved or failed. The model reads the last one. The build runs inside the chat request until the dashboard is saved, so `/api/chat` sets `maxDuration = 300` to give it time to finish.
-3. The tool's card appears in the chat and opens the dashboard in the centre pane. Until the dashboard starts streaming, `LiveArtifactRenderer` says what the build is doing, such as "Reading your data". Then it streams the dashboard as it's generated.
-4. The dashboard loads its numbers with `Query()` calls. Each one goes to `/api/interpreter`, which runs the matching sales tool in `src/lib/data/sales.ts` against the database.
-5. For a change, the model calls `edit_dashboard` with the dashboard's id, and the notch shows "Updating your dashboard…" until the new version is in.
+1. The chat sends the thread to `/api/chat`. That route streams a reply from OpenUI Gateway with the tools from `dashboards.tools()` (`create_dashboard`, `edit_dashboard`, `get_dashboard`), plus `describe_data` and `query_data`, two read-only tools the chat model uses to look at the data before it asks for a dashboard. The tools' descriptions carry the rules for using them, so the system prompt (`src/lib/prompt.ts`) only describes the app.
+2. The chat model writes the dashboard's prompt as intent: what the user wants to see, for whom, and which tables hold it. The dashboard model, which never sees the chat, works out the queries, ranges and filters. It learns the business from `instructions` in `src/lib/openui.ts`: units, what counts as net sales, the data's date span.
+3. `create_dashboard` runs `dashboards.create()` with `{ stream: true }`, so the dashboard shows while it's being built. The tool streams "Started…" as soon as the dashboard has an id, and "Created…" or "Couldn't…" once it's saved or failed. The model reads the last one. The build runs inside the chat request until the dashboard is saved, so `/api/chat` sets `maxDuration = 300` to give it time to finish.
+4. The tool's card appears in the chat and opens the dashboard in the centre pane. Until the dashboard starts streaming, `LiveArtifactRenderer` says what the build is doing, such as "Reading your data". Then it streams the dashboard as it's generated.
+5. The dashboard loads its numbers with `Query()` calls. Each one goes to `/api/interpreter`, which runs the matching data tool against the database: a fixed-output sales tool in `src/lib/data/sales.ts`, or `run_sql` (`src/lib/data/sql.ts`), which runs a SELECT the dashboard model wrote, read-only and capped at 5000 rows.
+6. For a change, the model calls `edit_dashboard` with the dashboard's id, and the notch shows "Updating your dashboard…" until the new version is in.
 
 OpenUI Cloud stores each dashboard's definition, not its data. Numbers reach the browser only through `/api/interpreter`, from your server. Chats are kept in the browser's `localStorage`, with the chat each dashboard was made in, so picking a dashboard in the rail opens its chat.
 
@@ -79,12 +81,14 @@ OpenUI Cloud stores each dashboard's definition, not its data. Numbers reach the
 
 | File | Purpose |
 | --- | --- |
-| `src/lib/data/sales.ts`, `db.ts` | SQL-backed sales tools: KPIs, trends, breakdowns, top products, returns, targets vs actuals, customers, promotions |
-| `src/lib/openui.ts` | `OpenUIClient`, the dashboard definition and base URL |
+| `src/lib/data/sales.ts`, `db.ts` | SQL-backed sales tools with a fixed output: KPIs, trends, breakdowns, top products, returns, targets vs actuals, customers, promotions |
+| `src/lib/data/sql.ts` | `run_sql`, a read-only query tool for anything the sales tools don't return |
+| `src/lib/agent-tools.ts` | `describe_data` and `query_data`, read-only tools for the chat model |
+| `src/lib/openui.ts` | `OpenUIClient`, the dashboard definition with the business `instructions`, and the base URL |
 | `src/lib/visitor.ts`, `src/proxy.ts` | Each browser's anonymous visitor id, which owns its dashboards |
 | `src/lib/base-path.ts` | The base path, for hand-written URLs |
-| `src/lib/toolkit.tsx` | `create_dashboard` and `edit_dashboard`: schema, `execute`, `render` |
-| `src/lib/prompt.ts` | Chat instructions and the data dashboards can show |
+| `src/lib/toolkit.tsx` | The chat cards for `create_dashboard` and `edit_dashboard` |
+| `src/lib/prompt.ts` | The chat model's system prompt: who the users are, and the app's rules |
 | `src/app/page.tsx`, `src/components/home-sentence.tsx` | Home page and the sentence builder |
 | `src/components/app.tsx` | Runtime, providers, and the three-pane layout |
 | `src/components/dashboard.tsx` | Chat card, dashboard panel and status notch |

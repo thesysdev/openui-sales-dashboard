@@ -43,6 +43,81 @@ export async function query<T = Record<string, unknown>>(
   }
 }
 
+// Postgres type ids the read-only query converts, so results are JSON a dashboard can chart.
+const NUMBER_TYPES = new Set([20, 21, 23, 26, 700, 701, 1700]); // int8, int2, int4, oid, float4, float8, numeric
+const BOOL = 16;
+const JSON_TYPES = new Set([114, 3802]);
+const TIMESTAMP = 1114;
+const TIMESTAMPTZ = 1184;
+
+/** A column's text value as JSON: numbers as numbers, timestamps as ISO strings, dates as YYYY-MM-DD. */
+function toJson(value: unknown, type: number): unknown {
+  if (typeof value !== "string") return value;
+  if (NUMBER_TYPES.has(type)) return Number(value);
+  if (type === BOOL) return value === "t";
+  if (JSON_TYPES.has(type)) return JSON.parse(value);
+  if (type === TIMESTAMP) return `${value.replace(" ", "T")}Z`;
+  if (type === TIMESTAMPTZ) return new Date(value.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00")).toISOString();
+  return value;
+}
+
+/** Every value as Postgres sends it; toJson converts it by the column's type. */
+const rawTypes = { getTypeParser: () => (value: string) => value };
+
+/**
+ * Runs one SELECT written by a model: in a READ ONLY transaction, with an 8-second statement
+ * timeout, at most `maxRows` rows (`truncated` says when there were more). Postgres errors go back
+ * as "SQL error: …", which the model can fix; nothing else about the database does.
+ */
+export async function readOnlyQuery(
+  sqlText: string,
+  params: unknown[],
+  { maxRows, signal }: { maxRows: number; signal: AbortSignal },
+): Promise<{ columns: string[]; rows: Record<string, unknown>[]; truncated: boolean }> {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new ToolExecutionError("DATABASE_URL is not set", "misconfigured", 500);
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const sql = neon(url, { fullResults: true, fetchOptions: { signal: AbortSignal.any([signal, timeout]) } });
+  // Wrapping the SELECT keeps it to one statement and caps its rows in the database.
+  const wrapped = `SELECT * FROM (${sqlText}\n) AS q LIMIT ${maxRows + 1}`;
+  const started = Date.now();
+  const event = { kind: "sql" as const, tool: toolContext.getStore(), sql: sqlText.replace(/\s+/g, " ").trim(), params };
+  try {
+    const results = await sql.transaction(
+      [
+        sql.query("SET LOCAL statement_timeout = 8000"),
+        sql.query("SET LOCAL search_path TO retail"),
+        // Neon reads `types` per query, not per transaction.
+        sql.query(wrapped, params, { types: rawTypes }),
+      ],
+      { readOnly: true, fullResults: true },
+    );
+    const { fields, rows } = results[2]!;
+    record({ ...event, rows: rows.length, ms: Date.now() - started });
+    const columns = fields.map((field) => field.name);
+    const typed = rows.slice(0, maxRows).map((row) =>
+      Object.fromEntries(
+        fields.map((field) => [field.name, toJson(row[field.name], field.dataTypeID)]),
+      ),
+    );
+    return { columns, rows: typed, truncated: rows.length > maxRows };
+  } catch (error) {
+    record({ ...event, ms: Date.now() - started, error: timeout.aborted ? "timed out" : "failed" });
+    if (timeout.aborted) {
+      throw new ToolExecutionError("The sales database didn't answer in time", "upstream_unavailable", 504);
+    }
+    if (signal.aborted) throw error;
+    // A Postgres error (it has a SQLSTATE code) is about the query; anything else is ours to log.
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new ToolExecutionError(`SQL error: ${message}`, "invalid_query", 400);
+    }
+    console.error("Sales database query failed", error);
+    throw new ToolExecutionError("The sales database couldn't run this query", "upstream_error", 502);
+  }
+}
+
 // Orders that count as sales: completed, payment captured, not test orders, not internal
 // customers. Cancelled and voided orders are excluded everywhere.
 export const SALES_WHERE = `o.order_status = 'completed' AND o.payment_status = 'captured'
