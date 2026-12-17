@@ -57,8 +57,8 @@ const SLOTS: Record<SlotName, Option[]> = {
   ],
 };
 
-// Region stays the default split even though it sits second in the fan.
-const DEFAULTS: Record<SlotName, number> = { metric: 0, split: 1, range: 0 };
+// The opening sentence: "Show me top products by brand for last quarter."
+const DEFAULTS: Record<SlotName, number> = { metric: 1, split: 2, range: 1 };
 
 // Each slot's fan is tinted along one gradient from its top row to its bottom row, so it
 // always reads the same way whatever is selected; the selected chip carries the centre
