@@ -29,6 +29,7 @@ export const dashboards = openui.defineDashboard<Context>({
   // sees this with every build and edit, and never sees the chat.
   instructions: [
     "Northstar is a US multi-brand retailer of apparel, footwear and accessories. Its merchandising, sales and leadership teams read these dashboards.",
+    "Merchandising watches sell-through by brand, category and product, discount depth, and returns and their reasons. Sales watches net sales against target by region and channel, orders and average order value. Leadership watches the trend against target and the prior period, and which brands and regions drive the change.",
     "Money is in US dollars, as decimals (not cents).",
     "Net sales is revenue after discounts and before refunds: order_items.line_booked_amount. An order counts as a sale only when it is completed (order_status 'completed') with payment captured (payment_status 'captured'), is not a test order (excluded_test_flag) and is not from an internal customer (customers.is_internal). The get_* tools already apply this; with run_sql, apply it yourself.",
     "Refunds count on the day the return was processed (returns.processed_at), not the order date. Return rate is returned units over units sold.",
@@ -41,6 +42,10 @@ export const dashboards = openui.defineDashboard<Context>({
   promptOptions: {
     preamble: promptOptions.preamble,
     examples: promptOptions.examples,
-    additionalRules: promptOptions.additionalRules,
+    additionalRules: [
+      ...(promptOptions.additionalRules ?? []),
+      "Build the whole dashboard the request implies, not only what it names: answer the question and the next two its reader would ask. Lead with KPIs against the previous period, then the trend over time, the main breakdowns (by region, brand, category or channel, as fit) and a detail table, using more than one data tool where they add context.",
+      "Give dashboards over a period a date filter, opened on the period asked about, or on all the data when none is asked about.",
+    ],
   },
 });

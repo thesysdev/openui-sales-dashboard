@@ -486,13 +486,13 @@ export const salesTools = {
   ),
 
   get_targets_vs_actuals: dataTool(
-    "Monthly net sales against the approved sales targets, for the whole business or per region or category: one row per month and scope with target (USD), actual (net sales minus refunds processed that month), and attainment_pct. Months run up to the last whole month of data.",
+    "Monthly net sales against the approved sales targets, for the whole business or per region or category: one row per month and scope with target (USD), actual (net sales minus refunds processed that month), and attainment_pct. Covers the whole months that from..to touches, up to the last whole month of data.",
     z.object({
       scope: z
         .enum(["business", "region", "category"])
         .default("business")
         .describe("business: one row per month; region/category: one row per month and scope"),
-      months: z.number().int().min(1).max(24).default(6).describe("How many months back, 1 to 24"),
+      ...rangeParams,
     }),
     {
       scope: "region",
@@ -503,41 +503,44 @@ export const salesTools = {
     },
     async (args, signal) => {
       const scope = oneOf(args.scope, ["business", "region", "category"], "business");
-      const months = int(args.months, 6, 1, 24);
+      // Targets are monthly: whole months only, none past the last whole month.
       const { monthEnd } = await dataDays();
-      return run("targets", { scope, months, monthEnd }, async () => {
+      const range = await dateRange(args, 6, { wholeMonths: true });
+      const end = range.to > monthEnd ? monthEnd : range.to;
+      const start = range.from > end ? end : range.from;
+      return run("targets", { scope, start, end }, async () => {
         const dim = { business: "'ALL'", region: "o.shipping_region", category: "p.category" }[
           scope
         ];
         const joins = scope === "category" ? PRODUCTS_JOIN : "";
-        // The first day of the earliest month: `months` whole months up to the last whole month.
-        const since = "date_trunc('month', $1::date) - make_interval(months => $2 - 1)";
+        const since = "date_trunc('month', $2::date)";
+        const until = "date_trunc('month', $1::date) + interval '1 month'";
         const [targets, sales, refunds] = await Promise.all([
           query(
             `SELECT to_char(month_start, 'YYYY-MM') AS month, scope_id AS scope,
                     round(net_sales_target::numeric, 2)::float8 AS target
              FROM retail.sales_targets
-             WHERE scope_type = $3 AND month_start >= ${since} AND month_start <= $1::date
+             WHERE scope_type = $3 AND month_start >= ${since} AND month_start < ${until}
              ORDER BY 1, 2`,
-            [monthEnd, months, scope],
+            [end, start, scope],
             signal,
           ),
           query(
             `SELECT to_char(date_trunc('month', o.placed_at), 'YYYY-MM') AS month, ${dim} AS scope,
                     ${money("oi.line_booked_amount")} AS booked
              FROM ${ORDERS_JOIN}${joins}
-             WHERE ${SALES_WHERE} AND o.placed_at >= ${since} AND o.placed_at < $1::date + 1
+             WHERE ${SALES_WHERE} AND o.placed_at >= ${since} AND o.placed_at < ${until}
              GROUP BY 1, 2`,
-            [monthEnd, months],
+            [end, start],
             signal,
           ),
           query(
             `SELECT to_char(date_trunc('month', r.processed_at), 'YYYY-MM') AS month, ${dim} AS scope,
                     ${money("r.product_refund_amount")} AS refunds
              FROM ${RETURNS_JOIN}${joins}
-             WHERE ${SALES_WHERE} AND r.processed_at >= ${since} AND r.processed_at < $1::date + 1
+             WHERE ${SALES_WHERE} AND r.processed_at >= ${since} AND r.processed_at < ${until}
              GROUP BY 1, 2`,
-            [monthEnd, months],
+            [end, start],
             signal,
           ),
         ]);
