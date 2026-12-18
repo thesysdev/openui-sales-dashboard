@@ -31,7 +31,7 @@ import {
   type ArtifactListItem,
 } from "@openuidev/react-ui/cloud";
 import { LayoutDashboard, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useOpenDashboard } from "./dashboard";
 
 /**
@@ -47,20 +47,11 @@ export function DashboardList() {
   const { unpin } = useArtifactUnpin();
   const { update } = useArtifactUpdate();
   const { deleteArtifact } = useArtifactDelete();
-  const { open, setOpen, openId, saved } = useOpenDashboard();
+  const { open, setOpen, openId } = useOpenDashboard();
   // The dashboard a dialog is about. It stays set while the dialog animates closed, so the
   // dialog keeps showing its name.
   const [renaming, setRenaming] = useState<DialogTarget>(null);
   const [deleting, setDeleting] = useState<DialogTarget>(null);
-
-  // A dashboard joins the list, or shows its new title, once it's generated and saved.
-  const refreshPinned = pinned.refresh;
-  const refreshRecent = recent.refresh;
-  useEffect(() => {
-    if (saved === 0) return;
-    refreshPinned();
-    refreshRecent();
-  }, [saved, refreshPinned, refreshRecent]);
 
   const rename = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
