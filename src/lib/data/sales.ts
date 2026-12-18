@@ -27,22 +27,21 @@ const INTERVALS = ["day", "week", "month"] as const;
 const TREND_DIMS = ["none", "region", "category", "brand", "channel", "device"] as const;
 const BREAKDOWN_DIMS = Object.keys(DIMENSIONS) as Dimension[];
 
-const rangeParams = {
-  months: z
-    .number()
-    .int()
-    .min(1)
-    .max(24)
-    .default(6)
+/** The date range every tool takes, so a dashboard's date filter can drive it. */
+const rangeParams = (months = 6) => ({
+  from: z
+    .string()
+    .nullish()
     .describe(
-      "How many months back from the last day of data, 1 to 24; monthly series count whole months up to the last whole month. Ignored when from/to are set.",
+      `First day to include, as YYYY-MM-DD (data starts 2024-11-01). Default: ${months} months before \`to\`.`,
     ),
-  from: z.string().optional().describe("Start date YYYY-MM-DD (data starts 2024-11-01)"),
   to: z
     .string()
-    .optional()
-    .describe("End date YYYY-MM-DD, default the last day of data (the last whole month's end for monthly series)"),
-};
+    .nullish()
+    .describe(
+      "Last day to include, as YYYY-MM-DD. Default: the last day of data, or the last whole month's end for monthly series.",
+    ),
+});
 
 /** Period expression and label format for a trend interval. */
 const periodExpr = (interval: (typeof INTERVALS)[number], column: string) =>
@@ -53,7 +52,7 @@ const periodExpr = (interval: (typeof INTERVALS)[number], column: string) =>
 export const salesTools = {
   get_sales_overview: dataTool(
     "Headline KPIs for a date range, with the previous range of the same length for comparison: net_sales (USD, after discounts, before refunds), orders, units, aov (average order value), discount_amount and discount_rate_pct, gross_margin_pct, refund_amount, returned_units and refund_rate_pct (refunds processed in the range as a share of net sales), plus previous {net_sales, orders, aov} and change {net_sales_pct, orders_pct, aov_pct}.",
-    z.object({ ...rangeParams }),
+    z.object({ ...rangeParams() }),
     {
       from: "2026-05-10",
       to: "2026-11-09",
@@ -146,7 +145,7 @@ export const salesTools = {
     z.object({
       interval: z.enum(INTERVALS).default("month").describe("day, week, or month"),
       group_by: z.enum(TREND_DIMS).default("none"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       from: "2026-08-01",
@@ -225,7 +224,7 @@ export const salesTools = {
     z.object({
       dimension: z.enum(BREAKDOWN_DIMS as [Dimension, ...Dimension[]]).default("category"),
       limit: z.number().int().min(3).max(25).default(10).describe("How many rows, 3 to 25"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       from: "2026-05-10",
@@ -316,7 +315,7 @@ export const salesTools = {
         .describe("Filter: accessories, apparel, or footwear. Empty for all."),
       brand: z.string().optional().describe("Filter by brand name. Empty for all."),
       limit: z.number().int().min(3).max(25).default(10).describe("How many products, 3 to 25"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       from: "2026-05-10",
@@ -413,7 +412,7 @@ export const salesTools = {
     "Returns and refunds for a date range (by the date the return was processed): total refund_amount (USD), returned_units, return_rate_pct (returned units / units sold in the range), restocked_pct, and rows split by reason, category, or month — each with returned_units, refund_amount, and share_pct of returned units.",
     z.object({
       by: z.enum(["reason", "category", "month"]).default("reason"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       from: "2026-05-10",
@@ -492,7 +491,7 @@ export const salesTools = {
         .enum(["business", "region", "category"])
         .default("business")
         .describe("business: one row per month; region/category: one row per month and scope"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       scope: "region",
@@ -568,7 +567,7 @@ export const salesTools = {
 
   get_customer_insights: dataTool(
     "Customers per month for a date range: new_customers (first-ever order that month), returning_customers (ordered that month, first order earlier), orders and net_sales (USD) — plus new customers in the whole range by acquisition channel. Good for new-vs-returning and acquisition dashboards.",
-    z.object({ ...rangeParams }),
+    z.object({ ...rangeParams(12) }),
     {
       from: "2026-05-10",
       to: "2026-11-09",
@@ -624,7 +623,7 @@ export const salesTools = {
 
   get_promotions_performance: dataTool(
     "Promotion performance for a date range, by promo code: orders that used it, discount_amount given (USD), net_sales of those orders, and discount_share_pct (discount as a share of those orders' pre-discount revenue). Sorted by discount amount.",
-    z.object({ ...rangeParams }),
+    z.object({ ...rangeParams() }),
     {
       from: "2026-05-10",
       to: "2026-11-09",

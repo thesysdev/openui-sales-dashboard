@@ -188,8 +188,9 @@ function lastMonthEnd(first: string, last: string): string {
 
 /**
  * A lenient date range within the data: explicit `from`/`to` (YYYY-MM-DD) when given,
- * otherwise `months` back (default `defaultMonths`, clamped to 1–24) from its last day. With
- * `wholeMonths`, for monthly series, it's that many whole months up to the last whole month.
+ * otherwise `defaultMonths` back from `to`. With `wholeMonths`, for monthly series, it's that
+ * many whole months up to the last whole month. The tools no longer offer `months`, but
+ * dashboards saved before still pass it, so it's still read (clamped to 1–24).
  */
 export async function dateRange(
   args: Record<string, unknown>,
