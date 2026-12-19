@@ -80,7 +80,17 @@ OpenUI Cloud stores each dashboard's definition, not its data. Numbers reach the
 
 ## Analytics
 
-With `NEXT_PUBLIC_POSTHOG_KEY` set, the app sends page views and a few events to PostHog: a sentence built, a message sent, a dashboard built, failed or reopened, and the connected data viewed. `src/lib/analytics.ts` lists them; each name starts with `sales_demo_`, and everything carries `app: "sales-demo"`. They carry counts and the home sentence's options, not what people type, and session recording and autocapture are off. Without the key, PostHog isn't loaded.
+With `NEXT_PUBLIC_POSTHOG_KEY` set, the app tells PostHog how people use their dashboards. `src/lib/analytics.ts` lists every event.
+
+| Event | What it tells you |
+| --- | --- |
+| `sales_demo_dashboard_shown` | What people build and come back to: its components, filters, data tools and tables, and whether it was just built, edited, reopened or refreshed. An edit lists what it added and removed |
+| `sales_demo_dashboard_interacted` | What they do with it: filter (and by what), sort, page through a table, switch a chart's view |
+| `sales_demo_dashboard_left` | How closely they read it: seconds it was visible, controls used, and how far down they got |
+
+These carry a `dashboard_id`, so you can follow one dashboard from its build to its last visit. The rest cover getting there: a sentence built, a message sent, a build done or failed, and the connected data viewed. Everything, page views too, has `app: "sales-demo"`.
+
+It sends names and counts, not what people type, dashboard titles or numbers. Session recording and autocapture are off. Without the key, PostHog isn't loaded.
 
 ## Files
 
@@ -92,6 +102,7 @@ With `NEXT_PUBLIC_POSTHOG_KEY` set, the app sends page views and a few events to
 | `src/lib/openui.ts` | `OpenUIClient`, the dashboard definition with the business `instructions`, and the base URL |
 | `src/lib/visitor.ts`, `src/proxy.ts` | Each browser's anonymous visitor id, which owns its dashboards |
 | `src/lib/analytics.ts`, `src/instrumentation-client.ts` | PostHog analytics: the events, and loading it when the browser is idle |
+| `src/lib/dashboard-usage.ts` | What people do with an open dashboard, for the analytics |
 | `src/lib/base-path.ts` | The base path, for hand-written URLs |
 | `src/lib/toolkit.tsx` | The chat cards for `create_dashboard` and `edit_dashboard` |
 | `src/lib/prompt.ts` | The chat model's system prompt: who the users are, and the app's rules |

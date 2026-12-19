@@ -1,6 +1,5 @@
 "use client";
 
-import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import { ThreadListPrimitive } from "@assistant-ui/react";
 import { useArtifactList } from "@openuidev/react-ui/cloud";
@@ -208,7 +207,6 @@ export function DashboardSidebar({
                 }}
                 onClick={() => {
                   if (active) return;
-                  track("dashboard_reopened", {});
                   setOpen({ key: `side:${artifact.id}`, id: artifact.id });
                   openChatOf(artifact.id);
                 }}

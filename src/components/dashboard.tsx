@@ -16,6 +16,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -25,6 +26,7 @@ import { library } from "../library";
 import { Notch } from "./notch";
 import { track } from "../lib/analytics";
 import { withBase } from "../lib/base-path";
+import { followDashboard } from "../lib/dashboard-usage";
 import { rememberChat, rememberChatOf } from "./threads";
 
 /** What the renderer streams: a tool call's result, as is, or for a dashboard from the list, its id.
@@ -223,8 +225,16 @@ export function DashboardCard({
 
 /** The open dashboard, full size beside the chat. No header: the dashboard carries its own
  * title, and its top-bar tab (or the chat card) closes it. */
-export function DashboardPanel({ edit = false, ...source }: DashboardSource & { edit?: boolean }) {
+export function DashboardPanel({
+  edit = false,
+  refreshed = false,
+  ...source
+}: DashboardSource & { edit?: boolean; refreshed?: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
+  // A dashboard being built opens its panel before there's anything to show.
+  const [usage] = useState(() =>
+    followDashboard("pending" in source ? "built" : refreshed ? "refreshed" : "reopened"),
+  );
   // Pending passes neither `response` nor `id`: the renderer shows its Pending slot until the
   // card hands over the call's result.
   const stream = "pending" in source ? {} : source;
@@ -240,13 +250,21 @@ export function DashboardPanel({ edit = false, ...source }: DashboardSource & { 
         library={library}
         interpreter={{ url: withBase("/api/interpreter") }}
         preview={false}
+        onParseResult={usage.parsed}
+        onStateUpdate={usage.stateChanged}
         className="h-full"
       >
         <LiveArtifactRenderer.Chrome>
-          <div ref={frame} className="relative h-full w-full bg-background">
+          <div
+            ref={frame}
+            onClickCapture={(event) => usage.clicked(event.target)}
+            onScrollCapture={usage.scrolled}
+            className="relative h-full w-full bg-background"
+          >
             <PanelReport />
+            <UsageReport usage={usage} frame={frame} />
             <DashboardNotch frame={frame} />
-            <LiveArtifactRenderer.Content className="relative h-full overflow-y-auto p-4 sm:p-6">
+            <LiveArtifactRenderer.Content className="dashboard-page relative h-full overflow-y-auto p-4 sm:p-6">
               <LiveArtifactRenderer.Pending />
               {/* "Loading data…" at the bottom of the panel; a build's feed takes its place. */}
               <LiveArtifactRenderer.Loading />
@@ -272,6 +290,35 @@ function PanelReport() {
     setOpenId(id);
     return () => setOpenId(null);
   }, [id, setOpenId]);
+  return null;
+}
+
+/** Tells the analytics when the dashboard is ready, hidden with its browser tab, and closed. */
+function UsageReport({
+  usage,
+  frame,
+}: {
+  usage: ReturnType<typeof followDashboard>;
+  frame: RefObject<HTMLDivElement | null>;
+}) {
+  const { id, isStreaming, isLoading, error } = useArtifactRenderer();
+  useEffect(() => {
+    if (isStreaming) usage.streaming();
+    else if (id && !isLoading && error?.source !== "artifact") {
+      usage.settled(id, frame.current?.querySelector(".dashboard-page") ?? null);
+    }
+  }, [usage, frame, id, isStreaming, isLoading, error]);
+  // A layout effect: its cleanup runs while the dashboard is still on the page.
+  useLayoutEffect(() => {
+    const onVisibility = () => (document.hidden ? usage.pause() : usage.resume());
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", usage.left);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", usage.left);
+      usage.left();
+    };
+  }, [usage]);
   return null;
 }
 

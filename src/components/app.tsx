@@ -118,7 +118,11 @@ function Scopes({ ask }: { ask?: string }) {
 /** Counts the messages sent, however they were: the event carries a message's length, not its text. */
 function MessageReport() {
   useAuiEvent({ scope: "*", event: "composer.send" }, ({ chars, suggestion }) =>
-    track("message_sent", { chars, suggestion: suggestion ?? false }),
+    track("message_sent", {
+      chars,
+      suggestion: suggestion ?? false,
+      dashboard_id: openDashboardId(),
+    }),
   );
   return null;
 }
@@ -235,6 +239,7 @@ function AgentView({ hidden, onShowData }: { hidden: boolean; onShowData: () => 
                     ? { response: open.response }
                     : { pending: true })}
                 edit={open.edit}
+                refreshed={Boolean(open.rev)}
               />
             </div>
           ) : emptyThread ? (
