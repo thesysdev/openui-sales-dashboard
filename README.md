@@ -47,6 +47,8 @@ Optional settings in `.env.local`:
 | `OPENUI_FOLLOWUPS_MODEL` | Model that writes follow-up suggestions | `OPENUI_MODEL` |
 | `NEXT_PUBLIC_BASE_PATH` | Path the app is served under, such as `/demo/sales-dashboard`, read at build time | the root |
 | `THESYS_BASE_URL` | Another OpenUI Cloud deployment | `https://api.thesys.dev` |
+| `NEXT_PUBLIC_POSTHOG_KEY` | PostHog project key, read at build time. Turns on usage analytics | off |
+| `NEXT_PUBLIC_POSTHOG_HOST` | PostHog address, such as an EU project's or your own proxy's | `https://us.i.posthog.com` |
 
 Try:
 
@@ -76,6 +78,10 @@ card (the tool's render) ◄─────────── streamed with the 
 
 OpenUI Cloud stores each dashboard's definition, not its data. Numbers reach the browser only through `/api/interpreter`, from your server. Chats are kept in the browser's `localStorage`, with the chat each dashboard was made in, so picking a dashboard in the rail opens its chat.
 
+## Analytics
+
+With `NEXT_PUBLIC_POSTHOG_KEY` set, the app sends page views and a few events to PostHog: a sentence built, a message sent, a dashboard built, failed or reopened, and the connected data viewed. `src/lib/analytics.ts` lists them. They carry counts and the home sentence's options, not what people type, and session recording and autocapture are off. Without the key, PostHog isn't loaded.
+
 ## Files
 
 | File | Purpose |
@@ -85,6 +91,7 @@ OpenUI Cloud stores each dashboard's definition, not its data. Numbers reach the
 | `src/lib/agent-tools.ts` | `describe_data` and `query_data`, read-only tools for the chat model |
 | `src/lib/openui.ts` | `OpenUIClient`, the dashboard definition with the business `instructions`, and the base URL |
 | `src/lib/visitor.ts`, `src/proxy.ts` | Each browser's anonymous visitor id, which owns its dashboards |
+| `src/lib/analytics.ts`, `src/instrumentation-client.ts` | PostHog analytics: the events, and loading it when the browser is idle |
 | `src/lib/base-path.ts` | The base path, for hand-written URLs |
 | `src/lib/toolkit.tsx` | The chat cards for `create_dashboard` and `edit_dashboard` |
 | `src/lib/prompt.ts` | The chat model's system prompt: who the users are, and the app's rules |

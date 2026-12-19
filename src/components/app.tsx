@@ -9,6 +9,7 @@ import {
   AuiProvider,
   Tools,
   useAui,
+  useAuiEvent,
   useAuiState,
   useRemoteThreadListRuntime,
   type SuggestionAdapter,
@@ -17,6 +18,7 @@ import {
 import { OpenUICloudProvider, useArtifactList } from "@openuidev/react-ui/cloud";
 import { ChatCircleIcon, CircleNotchIcon, SidebarSimpleIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
+import { track } from "../lib/analytics";
 import { withBase } from "../lib/base-path";
 import toolkit from "../lib/toolkit";
 import {
@@ -105,11 +107,20 @@ function Scopes({ ask }: { ask?: string }) {
   return (
     <AuiProvider extends={aui} config={config}>
       <OpenDashboardProvider>
+        <MessageReport />
         {ask && <AutoAsk text={ask} />}
         <Shell />
       </OpenDashboardProvider>
     </AuiProvider>
   );
+}
+
+/** Counts the messages sent, however they were: the event carries a message's length, not its text. */
+function MessageReport() {
+  useAuiEvent({ scope: "*", event: "composer.send" }, ({ chars, suggestion }) =>
+    track("demo_message_sent", { chars, suggestion: suggestion ?? false }),
+  );
+  return null;
 }
 
 /** Sends the home page's sentence (?ask=…) as the first message, once. */
@@ -146,6 +157,7 @@ function Shell() {
       <AgentView
         hidden={false}
         onShowData={() => {
+          track("demo_data_viewed", {});
           setDbOpen(true);
           setDbVisited(true);
         }}

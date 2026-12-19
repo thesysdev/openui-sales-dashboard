@@ -23,6 +23,7 @@ import {
 } from "react";
 import { library } from "../library";
 import { Notch } from "./notch";
+import { track } from "../lib/analytics";
 import { withBase } from "../lib/base-path";
 import { rememberChat, rememberChatOf } from "./threads";
 
@@ -142,6 +143,19 @@ export function DashboardCard({
       setOpen({ ...open, response });
     }
   }, [response, running, edit, waitingHere, isOpen, open, openId, args?.id, toolCallId, setOpen]);
+
+  // Counts the builds you watch run, once each: not cards from a chat's history, and not saved
+  // dashboards, which the renderer streams in the same way. A failed build returns a result too,
+  // "Couldn't…", in place of "Created…" or "Edited…".
+  const buildStart = useRef(running ? Date.now() : null);
+  const finished = isError || (response !== undefined && !isPreliminary);
+  useEffect(() => {
+    if (!finished || buildStart.current === null) return;
+    const built = response !== undefined && /^(Created|Edited) /.test(response);
+    const seconds = Math.round((Date.now() - buildStart.current) / 1000);
+    buildStart.current = null;
+    track(built ? "demo_dashboard_built" : "demo_dashboard_failed", { edit, seconds });
+  }, [finished, response, edit]);
 
   const title =
     args?.title ?? (toolName === "edit_dashboard" ? "Dashboard change" : "New dashboard");

@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import {
   ArrowCounterClockwiseIcon,
@@ -245,6 +246,11 @@ export function HomeSentence({
   };
 
   const build = () => {
+    track("demo_sentence_built", {
+      metric: label("metric"),
+      split: label("split"),
+      range: label("range"),
+    });
     if (onBuild) onBuild(prompt);
     else router.push(`/app?ask=${encodeURIComponent(prompt)}`);
   };
