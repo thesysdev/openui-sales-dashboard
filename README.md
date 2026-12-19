@@ -19,7 +19,6 @@ Built on Next.js, [assistant-ui](https://www.assistant-ui.com) and [OpenUI](http
 ## Requirements
 
 - Node.js 22.13+ and npm.
-- **`@openuidev/server` and `@openuidev/react-ui` newer than 0.9.3 and 0.20.6.** The app uses the dashboard tools' current wording from `dashboards.tools()`, and the `name` and `kind` fields of `useArtifactList`. Until those releases are out, `package.json` pins 0.9.3 and 0.20.6, and the app doesn't typecheck against them.
 - **A Thesys API key** (`THESYS_API_KEY`). It runs the chat model and the dashboard builder through OpenUI Gateway. Create one in the [Thesys Console](https://console.thesys.dev/keys), or run `npm run generate:apiKey`, which writes it to `.env.local`. The default models are paid ([credits](https://www.openui.com/docs/gateway/pricing-credits)). To avoid credits, use [BYOK](https://www.openui.com/docs/gateway/byok) or set the model variables below to a [free model](https://www.openui.com/cloud/gateway/models).
 - **A Postgres database with the `retail` schema** (`DATABASE_URL`). The app reads these tables:
   - `orders`, `order_items` and `customers`
