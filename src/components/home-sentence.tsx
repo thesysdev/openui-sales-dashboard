@@ -246,7 +246,7 @@ export function HomeSentence({
   };
 
   const build = () => {
-    track("demo_sentence_built", {
+    track("sentence_built", {
       metric: label("metric"),
       split: label("split"),
       range: label("range"),

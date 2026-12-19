@@ -208,7 +208,7 @@ export function DashboardSidebar({
                 }}
                 onClick={() => {
                   if (active) return;
-                  track("demo_dashboard_reopened", {});
+                  track("dashboard_reopened", {});
                   setOpen({ key: `side:${artifact.id}`, id: artifact.id });
                   openChatOf(artifact.id);
                 }}

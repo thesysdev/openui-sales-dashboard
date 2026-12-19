@@ -154,7 +154,7 @@ export function DashboardCard({
     const built = response !== undefined && /^(Created|Edited) /.test(response);
     const seconds = Math.round((Date.now() - buildStart.current) / 1000);
     buildStart.current = null;
-    track(built ? "demo_dashboard_built" : "demo_dashboard_failed", { edit, seconds });
+    track(built ? "dashboard_built" : "dashboard_failed", { edit, seconds });
   }, [finished, response, edit]);
 
   const title =

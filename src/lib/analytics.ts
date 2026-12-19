@@ -5,21 +5,23 @@
 type PostHog = (typeof import("posthog-js"))["default"];
 
 const KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-const HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com";
+// The proxy openui.com and OpenDashboards send through, to PostHog's US cloud.
+const HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://dgoeivjus9jfp.cloudfront.net";
 
+/** Each is sent as `sales_demo_…`. */
 type Events = {
   /** The home sentence's Build button, with the options picked. */
-  demo_sentence_built: { metric: string; split: string; range: string };
+  sentence_built: { metric: string; split: string; range: string };
   /** Any message: typed, a follow-up suggestion, or the home sentence. */
-  demo_message_sent: { chars: number; suggestion: boolean };
+  message_sent: { chars: number; suggestion: boolean };
   /** A dashboard was created, or changed (`edit`), and how long the call took. */
-  demo_dashboard_built: { edit: boolean; seconds: number };
+  dashboard_built: { edit: boolean; seconds: number };
   /** A dashboard couldn't be created or changed. */
-  demo_dashboard_failed: { edit: boolean; seconds: number };
+  dashboard_failed: { edit: boolean; seconds: number };
   /** A dashboard picked from the rail. */
-  demo_dashboard_reopened: Record<string, never>;
+  dashboard_reopened: Record<string, never>;
   /** The connected-data popup. */
-  demo_data_viewed: Record<string, never>;
+  data_viewed: Record<string, never>;
 };
 
 let client: Promise<PostHog> | undefined;
@@ -36,6 +38,12 @@ export function loadAnalytics(): Promise<PostHog> | undefined {
       disable_surveys: true,
       mask_personal_data_properties: true,
       custom_personal_data_properties: ["ask"],
+      // Tags every event, page views too. Not posthog.register(): on openui.com the demo shares
+      // PostHog's browser storage with the docs, so a registered property would tag theirs as well.
+      before_send: (event) => {
+        if (event) event.properties.app = "sales-demo";
+        return event;
+      },
     });
     return posthog;
   });
@@ -44,9 +52,7 @@ export function loadAnalytics(): Promise<PostHog> | undefined {
 
 /** Sends one event. A blocked or failed PostHog never gets in the app's way. */
 export function track<Name extends keyof Events>(name: Name, properties: Events[Name]) {
-  // Tagged per event, not with posthog.register(): on openui.com the demo shares PostHog's
-  // browser storage with the docs, so a registered property would end up on the docs' events too.
   loadAnalytics()
-    ?.then((posthog) => posthog.capture(name, { demo: "sales-dashboard", ...properties }))
+    ?.then((posthog) => posthog.capture(`sales_demo_${name}`, properties))
     .catch(() => {});
 }

@@ -48,7 +48,7 @@ Optional settings in `.env.local`:
 | `NEXT_PUBLIC_BASE_PATH` | Path the app is served under, such as `/demo/sales-dashboard`, read at build time | the root |
 | `THESYS_BASE_URL` | Another OpenUI Cloud deployment | `https://api.thesys.dev` |
 | `NEXT_PUBLIC_POSTHOG_KEY` | PostHog project key, read at build time. Turns on usage analytics | off |
-| `NEXT_PUBLIC_POSTHOG_HOST` | PostHog address, such as an EU project's or your own proxy's | `https://us.i.posthog.com` |
+| `NEXT_PUBLIC_POSTHOG_HOST` | PostHog address, such as `https://eu.i.posthog.com` for an EU project | OpenUI's proxy to PostHog's US cloud |
 
 Try:
 
@@ -80,7 +80,7 @@ OpenUI Cloud stores each dashboard's definition, not its data. Numbers reach the
 
 ## Analytics
 
-With `NEXT_PUBLIC_POSTHOG_KEY` set, the app sends page views and a few events to PostHog: a sentence built, a message sent, a dashboard built, failed or reopened, and the connected data viewed. `src/lib/analytics.ts` lists them. They carry counts and the home sentence's options, not what people type, and session recording and autocapture are off. Without the key, PostHog isn't loaded.
+With `NEXT_PUBLIC_POSTHOG_KEY` set, the app sends page views and a few events to PostHog: a sentence built, a message sent, a dashboard built, failed or reopened, and the connected data viewed. `src/lib/analytics.ts` lists them; each name starts with `sales_demo_`, and everything carries `app: "sales-demo"`. They carry counts and the home sentence's options, not what people type, and session recording and autocapture are off. Without the key, PostHog isn't loaded.
 
 ## Files
 

@@ -118,7 +118,7 @@ function Scopes({ ask }: { ask?: string }) {
 /** Counts the messages sent, however they were: the event carries a message's length, not its text. */
 function MessageReport() {
   useAuiEvent({ scope: "*", event: "composer.send" }, ({ chars, suggestion }) =>
-    track("demo_message_sent", { chars, suggestion: suggestion ?? false }),
+    track("message_sent", { chars, suggestion: suggestion ?? false }),
   );
   return null;
 }
@@ -157,7 +157,7 @@ function Shell() {
       <AgentView
         hidden={false}
         onShowData={() => {
-          track("demo_data_viewed", {});
+          track("data_viewed", {});
           setDbOpen(true);
           setDbVisited(true);
         }}
