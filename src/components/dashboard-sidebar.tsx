@@ -21,7 +21,6 @@ import {
 } from "@phosphor-icons/react";
 import {
   forwardRef,
-  useEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -122,9 +121,9 @@ const RailItem = forwardRef<HTMLButtonElement, RailItemProps>(function RailItem(
 });
 
 /**
- * A list's dashboards as of its last finished load. The lists refresh whenever a dashboard
- * finishes streaming, which includes opening one, and while one reloads it shows every cached
- * dashboard in the cache's order, so the rail would shuffle and settle back.
+ * A list's dashboards as of its last finished load. The lists reload when a new dashboard opens,
+ * and while one reloads it shows every cached dashboard in the cache's order, so the rail would
+ * shuffle and settle back.
  */
 function useSettled<T>({ artifacts, isLoading }: { artifacts: T[]; isLoading: boolean }): T[] {
   const settled = useRef<T[]>([]);
@@ -146,19 +145,10 @@ export function DashboardSidebar({
   const inFlow = !collapsed;
   const expanded = inFlow || hovered;
 
-  const pinnedList = useArtifactList({ filter: { type: "dashboard", pinned: true } });
-  const recent = useArtifactList({ filter: { type: "dashboard", pinned: false, limit: 20 } });
-  const { open, setOpen, openId, saved } = useOpenDashboard();
+  const pinnedList = useArtifactList({ filter: { kind: "dashboard", pinned: true } });
+  const recent = useArtifactList({ filter: { kind: "dashboard", pinned: false, limit: 20 } });
+  const { open, setOpen, openId } = useOpenDashboard();
   const openChatOf = useOpenChatOf();
-
-  // A dashboard joins the list once it's generated and saved.
-  const refreshPinned = pinnedList.refresh;
-  const refreshRecent = recent.refresh;
-  useEffect(() => {
-    if (saved === 0) return;
-    refreshPinned();
-    refreshRecent();
-  }, [saved, refreshPinned, refreshRecent]);
 
   const allRows = [...useSettled(pinnedList), ...useSettled(recent)];
   const rows = showAll ? allRows : allRows.slice(0, 5);
@@ -207,8 +197,8 @@ export function DashboardSidebar({
             return (
               <RailItem
                 key={artifact.id}
-                icon={iconFor(artifact.title ?? "")}
-                label={artifact.title || "Untitled dashboard"}
+                icon={iconFor(artifact.name)}
+                label={artifact.name || "Untitled dashboard"}
                 expanded={expanded}
                 active={active}
                 slotStyle={{

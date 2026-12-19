@@ -15,43 +15,33 @@ import {
   query,
   round2,
 } from "./db";
-import { record, toolContext } from "./activity";
-import { cacheHas, cached, int, oneOf, text } from "./fetch";
-import { dataTool } from "./tool";
+import { int, oneOf, text } from "./fetch";
+import { cachedRun as run, dataTool } from "./tool";
 
 // Data tools over the Neon sales database (schema `retail`): 100k orders from Nov 2024 to
 // its latest order, in USD. "Net sales" is revenue after discounts (before refunds): completed, captured
 // orders only, with test orders and internal customers excluded. Refunds come from returns,
 // by the date they were processed. Results are cached for 3 minutes.
 
-const TTL = 3 * 60_000;
-const run = <T>(name: string, args: Record<string, unknown>, load: () => Promise<T>) => {
-  const key = `sales:${name}:${JSON.stringify(args)}`;
-  // One activity event per tool call; a cache hit runs no SQL, and the panel says so.
-  record({ kind: "tool", tool: name, args, cache: cacheHas(key) ? "hit" : "miss" });
-  return toolContext.run(name, () => cached(key, TTL, load));
-};
-
 const INTERVALS = ["day", "week", "month"] as const;
 const TREND_DIMS = ["none", "region", "category", "brand", "channel", "device"] as const;
 const BREAKDOWN_DIMS = Object.keys(DIMENSIONS) as Dimension[];
 
-const rangeParams = {
-  months: z
-    .number()
-    .int()
-    .min(1)
-    .max(24)
-    .default(6)
+/** The date range every tool takes, so a dashboard's date filter can drive it. */
+const rangeParams = (months = 6) => ({
+  from: z
+    .string()
+    .nullish()
     .describe(
-      "How many months back from the last day of data, 1 to 24; monthly series count whole months up to the last whole month. Ignored when from/to are set.",
+      `First day to include, as YYYY-MM-DD (data starts 2024-11-01). Default: ${months} months before \`to\`.`,
     ),
-  from: z.string().optional().describe("Start date YYYY-MM-DD (data starts 2024-11-01)"),
   to: z
     .string()
-    .optional()
-    .describe("End date YYYY-MM-DD, default the last day of data (the last whole month's end for monthly series)"),
-};
+    .nullish()
+    .describe(
+      "Last day to include, as YYYY-MM-DD. Default: the last day of data, or the last whole month's end for monthly series.",
+    ),
+});
 
 /** Period expression and label format for a trend interval. */
 const periodExpr = (interval: (typeof INTERVALS)[number], column: string) =>
@@ -62,7 +52,7 @@ const periodExpr = (interval: (typeof INTERVALS)[number], column: string) =>
 export const salesTools = {
   get_sales_overview: dataTool(
     "Headline KPIs for a date range, with the previous range of the same length for comparison: net_sales (USD, after discounts, before refunds), orders, units, aov (average order value), discount_amount and discount_rate_pct, gross_margin_pct, refund_amount, returned_units and refund_rate_pct (refunds processed in the range as a share of net sales), plus previous {net_sales, orders, aov} and change {net_sales_pct, orders_pct, aov_pct}.",
-    z.object({ ...rangeParams }),
+    z.object({ ...rangeParams() }),
     {
       from: "2026-05-10",
       to: "2026-11-09",
@@ -155,7 +145,7 @@ export const salesTools = {
     z.object({
       interval: z.enum(INTERVALS).default("month").describe("day, week, or month"),
       group_by: z.enum(TREND_DIMS).default("none"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       from: "2026-08-01",
@@ -234,7 +224,7 @@ export const salesTools = {
     z.object({
       dimension: z.enum(BREAKDOWN_DIMS as [Dimension, ...Dimension[]]).default("category"),
       limit: z.number().int().min(3).max(25).default(10).describe("How many rows, 3 to 25"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       from: "2026-05-10",
@@ -325,7 +315,7 @@ export const salesTools = {
         .describe("Filter: accessories, apparel, or footwear. Empty for all."),
       brand: z.string().optional().describe("Filter by brand name. Empty for all."),
       limit: z.number().int().min(3).max(25).default(10).describe("How many products, 3 to 25"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       from: "2026-05-10",
@@ -422,7 +412,7 @@ export const salesTools = {
     "Returns and refunds for a date range (by the date the return was processed): total refund_amount (USD), returned_units, return_rate_pct (returned units / units sold in the range), restocked_pct, and rows split by reason, category, or month — each with returned_units, refund_amount, and share_pct of returned units.",
     z.object({
       by: z.enum(["reason", "category", "month"]).default("reason"),
-      ...rangeParams,
+      ...rangeParams(),
     }),
     {
       from: "2026-05-10",
@@ -495,13 +485,13 @@ export const salesTools = {
   ),
 
   get_targets_vs_actuals: dataTool(
-    "Monthly net sales against the approved sales targets, for the whole business or per region or category: one row per month and scope with target (USD), actual (net sales minus refunds processed that month), and attainment_pct. Months run up to the last whole month of data.",
+    "Monthly net sales against the approved sales targets, for the whole business or per region or category: one row per month and scope with target (USD), actual (net sales minus refunds processed that month), and attainment_pct. Covers the whole months that from..to touches, up to the last whole month of data.",
     z.object({
       scope: z
         .enum(["business", "region", "category"])
         .default("business")
         .describe("business: one row per month; region/category: one row per month and scope"),
-      months: z.number().int().min(1).max(24).default(6).describe("How many months back, 1 to 24"),
+      ...rangeParams(),
     }),
     {
       scope: "region",
@@ -512,41 +502,44 @@ export const salesTools = {
     },
     async (args, signal) => {
       const scope = oneOf(args.scope, ["business", "region", "category"], "business");
-      const months = int(args.months, 6, 1, 24);
+      // Targets are monthly: whole months only, none past the last whole month.
       const { monthEnd } = await dataDays();
-      return run("targets", { scope, months, monthEnd }, async () => {
+      const range = await dateRange(args, 6, { wholeMonths: true });
+      const end = range.to > monthEnd ? monthEnd : range.to;
+      const start = range.from > end ? end : range.from;
+      return run("targets", { scope, start, end }, async () => {
         const dim = { business: "'ALL'", region: "o.shipping_region", category: "p.category" }[
           scope
         ];
         const joins = scope === "category" ? PRODUCTS_JOIN : "";
-        // The first day of the earliest month: `months` whole months up to the last whole month.
-        const since = "date_trunc('month', $1::date) - make_interval(months => $2 - 1)";
+        const since = "date_trunc('month', $2::date)";
+        const until = "date_trunc('month', $1::date) + interval '1 month'";
         const [targets, sales, refunds] = await Promise.all([
           query(
             `SELECT to_char(month_start, 'YYYY-MM') AS month, scope_id AS scope,
                     round(net_sales_target::numeric, 2)::float8 AS target
              FROM retail.sales_targets
-             WHERE scope_type = $3 AND month_start >= ${since} AND month_start <= $1::date
+             WHERE scope_type = $3 AND month_start >= ${since} AND month_start < ${until}
              ORDER BY 1, 2`,
-            [monthEnd, months, scope],
+            [end, start, scope],
             signal,
           ),
           query(
             `SELECT to_char(date_trunc('month', o.placed_at), 'YYYY-MM') AS month, ${dim} AS scope,
                     ${money("oi.line_booked_amount")} AS booked
              FROM ${ORDERS_JOIN}${joins}
-             WHERE ${SALES_WHERE} AND o.placed_at >= ${since} AND o.placed_at < $1::date + 1
+             WHERE ${SALES_WHERE} AND o.placed_at >= ${since} AND o.placed_at < ${until}
              GROUP BY 1, 2`,
-            [monthEnd, months],
+            [end, start],
             signal,
           ),
           query(
             `SELECT to_char(date_trunc('month', r.processed_at), 'YYYY-MM') AS month, ${dim} AS scope,
                     ${money("r.product_refund_amount")} AS refunds
              FROM ${RETURNS_JOIN}${joins}
-             WHERE ${SALES_WHERE} AND r.processed_at >= ${since} AND r.processed_at < $1::date + 1
+             WHERE ${SALES_WHERE} AND r.processed_at >= ${since} AND r.processed_at < ${until}
              GROUP BY 1, 2`,
-            [monthEnd, months],
+            [end, start],
             signal,
           ),
         ]);
@@ -574,7 +567,7 @@ export const salesTools = {
 
   get_customer_insights: dataTool(
     "Customers per month for a date range: new_customers (first-ever order that month), returning_customers (ordered that month, first order earlier), orders and net_sales (USD) — plus new customers in the whole range by acquisition channel. Good for new-vs-returning and acquisition dashboards.",
-    z.object({ ...rangeParams }),
+    z.object({ ...rangeParams(12) }),
     {
       from: "2026-05-10",
       to: "2026-11-09",
@@ -630,7 +623,7 @@ export const salesTools = {
 
   get_promotions_performance: dataTool(
     "Promotion performance for a date range, by promo code: orders that used it, discount_amount given (USD), net_sales of those orders, and discount_share_pct (discount as a share of those orders' pre-discount revenue). Sorted by discount amount.",
-    z.object({ ...rangeParams }),
+    z.object({ ...rangeParams() }),
     {
       from: "2026-05-10",
       to: "2026-11-09",

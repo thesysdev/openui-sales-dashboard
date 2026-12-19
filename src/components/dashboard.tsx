@@ -14,7 +14,6 @@ import {
 } from "@phosphor-icons/react";
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -44,16 +43,11 @@ const OpenDashboard = createContext<{
   /** The open dashboard's artifact id, once its renderer knows it. */
   openId: string | null;
   setOpenId: (id: string | null) => void;
-  /** Bumped when a dashboard finishes generating and is saved, so the lists load it. */
-  saved: number;
-  onSaved: () => void;
 }>({
   open: null,
   setOpen: () => {},
   openId: null,
   setOpenId: () => {},
-  saved: 0,
-  onSaved: () => {},
 });
 
 let openNow: string | null = null;
@@ -64,8 +58,6 @@ export const openDashboardId = () => openNow;
 export function OpenDashboardProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<Open | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [saved, setSaved] = useState(0);
-  const onSaved = useCallback(() => setSaved((count) => count + 1), []);
   useEffect(() => {
     openNow = openId;
   }, [openId]);
@@ -81,7 +73,7 @@ export function OpenDashboardProvider({ children }: { children: ReactNode }) {
     chatBefore.current = chatId;
   }, [chatId, open]);
   return (
-    <OpenDashboard.Provider value={{ open, setOpen, openId, setOpenId, saved, onSaved }}>
+    <OpenDashboard.Provider value={{ open, setOpen, openId, setOpenId }}>
       {children}
     </OpenDashboard.Provider>
   );
@@ -256,21 +248,16 @@ export function DashboardPanel({ edit = false, ...source }: DashboardSource & { 
 }
 
 /**
- * Tells the lists which dashboard is open, by the id the renderer read from its source, and when
- * it finishes generating: OpenUI Cloud saves it then.
+ * Tells the lists which dashboard is open, by the id the renderer read from its source. A new
+ * dashboard joins the lists by itself: the renderer reloads them when it opens one they don't have.
  */
 function PanelReport() {
-  const { id, isStreaming } = useArtifactRenderer();
-  const { onSaved, setOpenId } = useOpenDashboard();
+  const { id } = useArtifactRenderer();
+  const { setOpenId } = useOpenDashboard();
   useEffect(() => {
     setOpenId(id);
     return () => setOpenId(null);
   }, [id, setOpenId]);
-  const wasStreaming = useRef(isStreaming);
-  useEffect(() => {
-    if (wasStreaming.current && !isStreaming) onSaved();
-    wasStreaming.current = isStreaming;
-  }, [isStreaming, onSaved]);
   return null;
 }
 
