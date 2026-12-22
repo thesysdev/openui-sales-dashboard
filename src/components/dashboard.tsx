@@ -14,6 +14,7 @@ import {
 } from "@phosphor-icons/react";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -32,10 +33,9 @@ export type DashboardSource = { response: string } | { id: string } | { pending:
 
 /** The dashboard in the side panel: the card or list row that opened it, and what to render.
  * `edit` marks an edit_dashboard result, so the panel says it is updating, not building.
- * `rev` counts refreshes: bumping it remounts the panel, which runs its queries again.
  * `mount` is the panel an edit took over: it stays mounted, so the dashboard on screen stays
  * until the new version is ready. */
-type Open = DashboardSource & { key: string; edit?: boolean; rev?: number; mount?: string };
+type Open = DashboardSource & { key: string; edit?: boolean; mount?: string };
 
 const OpenDashboard = createContext<{
   open: Open | null;
@@ -43,11 +43,16 @@ const OpenDashboard = createContext<{
   /** The open dashboard's artifact id, once its renderer knows it. */
   openId: string | null;
   setOpenId: (id: string | null) => void;
+  /** Runs the open dashboard's queries again. Undefined when it has none, or isn't built yet. */
+  refresh: (() => void) | undefined;
+  setRefresh: (refresh: (() => void) | undefined) => void;
 }>({
   open: null,
   setOpen: () => {},
   openId: null,
   setOpenId: () => {},
+  refresh: undefined,
+  setRefresh: () => {},
 });
 
 let openNow: string | null = null;
@@ -58,6 +63,12 @@ export const openDashboardId = () => openNow;
 export function OpenDashboardProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<Open | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [refresh, setRefreshState] = useState<(() => void) | undefined>();
+  // Wrapped, or React would call it as a state updater.
+  const setRefresh = useCallback(
+    (next: (() => void) | undefined) => setRefreshState(() => next),
+    [],
+  );
   useEffect(() => {
     openNow = openId;
   }, [openId]);
@@ -73,7 +84,7 @@ export function OpenDashboardProvider({ children }: { children: ReactNode }) {
     chatBefore.current = chatId;
   }, [chatId, open]);
   return (
-    <OpenDashboard.Provider value={{ open, setOpen, openId, setOpenId }}>
+    <OpenDashboard.Provider value={{ open, setOpen, openId, setOpenId, refresh, setRefresh }}>
       {children}
     </OpenDashboard.Provider>
   );
@@ -102,7 +113,7 @@ export function DashboardCard({
   isPreliminary,
   status,
 }: DashboardToolProps) {
-  const { open, setOpen, openId } = useOpenDashboard();
+  const { open, setOpen, openId, refresh } = useOpenDashboard();
   const isOpen = open?.key === toolCallId;
   const response = !isError && typeof result === "string" ? result : undefined;
   const edit = toolName === "edit_dashboard";
@@ -128,7 +139,7 @@ export function DashboardCard({
       opened.current = true;
       // An edit of the dashboard on screen takes over its panel instead of opening a new one.
       const mount =
-        edit && open && openId === args?.id ? { mount: open.mount ?? open.key, rev: open.rev } : {};
+        edit && open && openId === args?.id ? { mount: open.mount ?? open.key } : {};
       setOpen(
         response ? { key: toolCallId, response, edit, ...mount } : { key: toolCallId, pending: true },
       );
@@ -183,15 +194,17 @@ export function DashboardCard({
         </span>
       </button>
       {/* Beside the card, not inside it, so the refresh can be its own button. While this
-          dashboard is open it reloads its live data; otherwise it's the card's open arrow. */}
+          dashboard is open it reloads its live data and keeps the filters; otherwise it's the
+          card's open arrow. */}
       {response &&
         (isOpen ? (
           <button
             type="button"
-            onClick={() => open && setOpen({ ...open, rev: (open.rev ?? 0) + 1 })}
+            onClick={refresh}
+            disabled={!refresh}
             aria-label="Refresh dashboard"
             title="Refresh dashboard"
-            className="absolute top-1/2 right-3 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.08] hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="absolute top-1/2 right-3 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.08] hover:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           >
             <ArrowClockwiseIcon className="size-3.5" />
           </button>
@@ -248,16 +261,21 @@ export function DashboardPanel({ edit = false, ...source }: DashboardSource & { 
 }
 
 /**
- * Tells the lists which dashboard is open, by the id the renderer read from its source. A new
- * dashboard joins the lists by itself: the renderer reloads them when it opens one they don't have.
+ * Tells the lists which dashboard is open, by the id the renderer read from its source, and gives
+ * the chat card the renderer's `refresh`. A new dashboard joins the lists by itself: the renderer
+ * reloads them when it opens one they don't have.
  */
 function PanelReport() {
-  const { id } = useArtifactRenderer();
-  const { setOpenId } = useOpenDashboard();
+  const { id, refresh } = useArtifactRenderer();
+  const { setOpenId, setRefresh } = useOpenDashboard();
   useEffect(() => {
     setOpenId(id);
     return () => setOpenId(null);
   }, [id, setOpenId]);
+  useEffect(() => {
+    setRefresh(refresh);
+    return () => setRefresh(undefined);
+  }, [refresh, setRefresh]);
   return null;
 }
 
